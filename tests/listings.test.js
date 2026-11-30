@@ -133,3 +133,14 @@ assert.ok(maxRetry * waitMs >= 60000,
 assert.doesNotMatch(us, /attempt < 4/, '12초짜리 예전 재시도가 남아있으면 안 됨');
 
 console.log('cold start tests passed');
+
+// ---- 슬립 방지 ----
+// 깨어 있는 동안 스스로 찔러서 유휴로 안 빠지게 함. 꺼야 할 때가 올 수 있으니 스위치를 남겨둔다.
+const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+assert.match(server, /RENDER_EXTERNAL_URL/, 'Render 공개 주소를 자동으로 씀');
+assert.match(server, /KEEPALIVE\b/, '끌 수 있는 스위치');
+const keepMs = server.match(/KEEPALIVE_MS\s*=\s*(\d+)\s*\*\s*60\s*\*\s*1000/);
+assert.ok(keepMs && Number(keepMs[1]) < 15,
+  `핑 간격이 슬립 기준(15분)보다 짧아야 함: ${keepMs && keepMs[1]}분`);
+
+console.log('keepalive tests passed');

@@ -160,5 +160,38 @@ app.get('/listings', (req, res) => res.sendFile(__dirname + '/listings.html'));
 // 유저스크립트 파일 (계산기 안내문의 다운로드 링크 대상)
 app.use('/userscript', express.static(__dirname + '/userscript'));
 
+// ---- 슬립 방지(자기 핑) ----
+// Render 무료티어는 들어오는 요청이 15분쯤 없으면 잠들고, 다시 깨는 데 50초쯤 걸림.
+// 그 50초 동안 유저스크립트 보고도 화면 폴링도 다 날아가서 "검색은 되는데 아무것도 안 들어오는"
+// 상태가 됨. 그래서 깨어 있는 동안 스스로 주기적으로 한 번씩 찔러서 유휴로 안 빠지게 함.
+//
+// 주의: 이건 "이미 깨어 있을 때 잠들지 않게" 하는 것뿐임. 배포나 재시작 직후의 첫 콜드스타트는
+// 여전히 생기고, 그건 화면 쪽 wakeBackend() 가 기다려서 처리함.
+// 끄려면 Render 환경변수에 KEEPALIVE=off 를 넣으면 됨.
+// 참고: 24시간 깨워두면 무료 인스턴스 시간(월 750시간)을 거의 다 씀 — 서비스를 하나만 둘 때 얘기.
+const KEEPALIVE_MS = 10 * 60 * 1000;
+
+function startKeepAlive() {
+  if ((process.env.KEEPALIVE || '').toLowerCase() === 'off') {
+    console.log('keepalive: off (KEEPALIVE=off)');
+    return;
+  }
+  // Render 가 자동으로 넣어주는 공개 주소. 로컬에는 없으므로 로컬에선 동작하지 않음.
+  const base = process.env.KEEPALIVE_URL || process.env.RENDER_EXTERNAL_URL;
+  if (!base) {
+    console.log('keepalive: 공개 주소를 몰라서 생략 (로컬 실행)');
+    return;
+  }
+  const url = base.replace(/\/+$/, '') + '/api/ping';
+  console.log('keepalive: ' + (KEEPALIVE_MS / 60000) + '분마다 ' + url);
+  const timer = setInterval(() => {
+    fetch(url).catch(e => console.log('keepalive 실패: ' + e.message));
+  }, KEEPALIVE_MS);
+  timer.unref?.(); // 종료를 막지 않도록
+}
+
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('listening on ' + PORT));
+app.listen(PORT, () => {
+  console.log('listening on ' + PORT);
+  startKeepAlive();
+});
