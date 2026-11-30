@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MVP 계산기 - 메이플 옥션 시세 리포터
 // @namespace    mvp-mesocalc
-// @version      1.7.0
+// @version      1.8.0
 // @description  옥션(auction.maplestory.nexon.com) 구매/시세 검색 결과의 개당 최저가·최근 체결가와 매물 목록을 읽어서 MVP 계산기/매물 찾기 백엔드로 보고합니다. 로그인은 항상 사용자 본인 브라우저 세션을 그대로 사용하며, 이 스크립트가 로그인을 대신하거나 자격 증명을 저장/전송하지 않습니다.
 // @author       -
 // @match        https://auction.maplestory.nexon.com/buy*
@@ -47,6 +47,10 @@
   pingBackendAlive();
   // 숫자는 화면이 그려진 뒤에나 읽히므로 조금 뒤에 한 번 더
   setTimeout(() => { const q = readSearchQuota(); if (q) pingBackendAlive(q); }, 2500);
+
+  // 콜드스타트(≈50초)를 넘길 만큼 버팀: 12회 × 8초 ≈ 96초
+  const MAX_SEND_RETRY = 12;
+  const RETRY_WAIT_MS = 8000;
 
   const params = new URLSearchParams(location.search);
   const keyword = (params.get('keyword') || '').trim();
@@ -270,12 +274,12 @@
       onload: (resp) => {
         if (resp.status >= 200 && resp.status < 300) {
           toast(`매물 찾기로 전송됨: ${rows.length}건`);
-        } else if (attempt < 4) {
-          setTimeout(() => reportListings(rows, attempt + 1, sample), 3000);
+        } else if (attempt < MAX_SEND_RETRY) {
+          setTimeout(() => reportListings(rows, attempt + 1, sample), RETRY_WAIT_MS);
         }
       },
       onerror: () => {
-        if (attempt < 4) setTimeout(() => reportListings(rows, attempt + 1, sample), 3000);
+        if (attempt < MAX_SEND_RETRY) setTimeout(() => reportListings(rows, attempt + 1, sample), RETRY_WAIT_MS);
       }
     });
   }
@@ -358,7 +362,8 @@
     return true;
   }
 
-  // 백엔드가 막 깨어나는 중일 수 있어 실패하면 몇 번 재시도(최대 4번, ~12초)
+  // 백엔드가 막 깨어나는 중일 수 있어 실패하면 재시도.
+  // Render 무료티어 콜드스타트가 50초쯤 걸려서 12초로는 모자랐음 — 보고가 통째로 날아갔음.
   function report(price, attempt) {
     attempt = attempt || 0;
     const body = JSON.stringify({ item: keyword, kind, price, url: location.href });
@@ -370,14 +375,14 @@
       onload: (resp) => {
         if (resp.status >= 200 && resp.status < 300) {
           toast(`MVP 계산기로 전송됨: ${keyword} (${kind === 'buy' ? '구매 최저가' : '최근 시세'}) ${(price / 1e8).toFixed(2)}억`);
-        } else if (attempt < 4) {
-          setTimeout(() => report(price, attempt + 1), 3000);
+        } else if (attempt < MAX_SEND_RETRY) {
+          setTimeout(() => report(price, attempt + 1), RETRY_WAIT_MS);
         } else {
           toast('MVP 계산기 전송 실패 (백엔드 응답 오류)');
         }
       },
       onerror: () => {
-        if (attempt < 4) setTimeout(() => report(price, attempt + 1), 3000);
+        if (attempt < MAX_SEND_RETRY) setTimeout(() => report(price, attempt + 1), RETRY_WAIT_MS);
         else toast('MVP 계산기 전송 실패 (백엔드 접속 불가)');
       }
     });

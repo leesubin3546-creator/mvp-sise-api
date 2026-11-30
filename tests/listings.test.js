@@ -110,3 +110,26 @@ assert.match(html, /th\('exg','추옵 급'\)/, '급 칼럼이 정렬 가능');
 assert.match(html, /th\('ex','환산'\)/, '환산 칼럼도 따로 유지');
 
 console.log('flame grade tests passed');
+
+// ---- 콜드스타트 ----
+// Render 무료티어는 잠들면 깨는 데 50초쯤 걸린다. 예전엔 /api/ping 을 쏘기만 하고 바로 옥션 탭을
+// 열어서, 유저스크립트 보고도 우리 폴링도 서버가 깨기 전에 포기했다 — "로그인도 검색도 되는데
+// 아무것도 안 들어오는" 증상의 원인이었다.
+assert.match(html, /async function wakeBackend\(\)/, '백엔드 깨우기 대기 함수');
+assert.match(html, /await wakeBackend\(\)/, '깨어난 걸 확인하고 검색을 시작');
+assert.doesNotMatch(html, /fetch\(AUCTION_BACKEND\+'\/api\/ping'\)\.catch/,
+  '쏘고 넘어가는 예전 방식이 남아있으면 안 됨');
+
+const calcHtml = fs.readFileSync(path.join(__dirname, '..', 'mvp_calculator.html'), 'utf8');
+assert.match(calcHtml, /async function warmBackend/, '계산기도 같은 대기 방식');
+assert.match(calcHtml, /await warmBackend\(base\)/, '계산기도 깨어난 뒤 진행');
+
+const us = fs.readFileSync(
+  path.join(__dirname, '..', 'userscript', 'auction-price-reporter.user.js'), 'utf8');
+const maxRetry = Number(us.match(/MAX_SEND_RETRY\s*=\s*(\d+)/)[1]);
+const waitMs = Number(us.match(/RETRY_WAIT_MS\s*=\s*(\d+)/)[1]);
+assert.ok(maxRetry * waitMs >= 60000,
+  `보고 재시도가 콜드스타트를 못 버팀: ${maxRetry}회 × ${waitMs}ms`);
+assert.doesNotMatch(us, /attempt < 4/, '12초짜리 예전 재시도가 남아있으면 안 됨');
+
+console.log('cold start tests passed');

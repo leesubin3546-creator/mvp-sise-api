@@ -352,11 +352,22 @@ document.getElementById('resetItemsBtn').onclick=()=>{
 function setFetchStatus(msg){document.getElementById('fetchPriceStatus').textContent=msg;}
 function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
 let backendWarmedAt=0;
-function warmBackend(base){
+// Render 무료티어는 안 쓰면 잠들고 깨는 데 50초쯤 걸림. 쏘기만 하고 넘어가면 유저스크립트 보고도
+// 우리 폴링도 그 전에 포기해서 "검색은 되는데 값이 안 들어오는" 상태가 됨 — 깨어난 걸 확인하고 진행함.
+async function warmBackend(base){
   const now=Date.now();
-  if(now-backendWarmedAt<20000)return; // 20초 내 이미 깨웠으면 재호출 안 함
-  backendWarmedAt=now;
-  fetch(`${base}/api/ping`).catch(()=>{});
+  if(now-backendWarmedAt<20000)return true; // 20초 내 이미 깨웠으면 생략
+  const started=Date.now();
+  let told=false;
+  while(Date.now()-started<90000){
+    try{
+      const r=await fetch(`${base}/api/ping`,{cache:'no-store'});
+      if(r.ok){ backendWarmedAt=Date.now(); return true; }
+    }catch(e){}
+    if(!told){ setFetchStatus('⏳ 서버가 자고 있어서 깨우는 중... (최대 1분 정도 걸려)'); told=true; }
+    await sleep(2000);
+  }
+  return false;
 }
 
 // 옥션 시세 자동 가져오기(🔍 시세 버튼)용 백엔드 주소. 계산기를 다른 곳에 배포했다면 이 값만 바꾸면 됨.
@@ -493,7 +504,7 @@ function fetchAuctionPrice(tr){
   (async()=>{
     fetchBusy=true;setFetchButtonsDisabled(true);
     try{
-      warmBackend(base);
+      if(!await warmBackend(base)){setFetchStatus('⚠ 백엔드가 안 깨어나. 잠시 뒤에 다시 해줘.');return;}
       checkUserscriptStatusSoft(base); // 배경에서 확인만, 진행은 안 막음
       await fetchOnePrice(name,base,tr,{timeoutMs:12000});
     }finally{fetchBusy=false;setFetchButtonsDisabled(false);}
@@ -506,7 +517,7 @@ document.getElementById('fetchAllBtn').onclick=async()=>{
   if(!rows.length){setFetchStatus('⚠ 아이템이 없어.');return;}
   fetchBusy=true;setFetchButtonsDisabled(true);
   try{
-    warmBackend(base);
+    if(!await warmBackend(base)){setFetchStatus('⚠ 백엔드가 안 깨어나. 잠시 뒤에 다시 해줘.');return;}
     checkUserscriptStatusSoft(base);
     for(let i=0;i<rows.length;i++){
       const tr=rows[i];
